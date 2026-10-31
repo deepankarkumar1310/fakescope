@@ -40,23 +40,39 @@ spectrum (near 0). The demo reports it for every image.
 
 ## Results
 
-Trained and tested on **CIFAKE** (100,000 training and 20,000 test images; real CIFAR-10 photos vs Stable
-Diffusion v1.4 images). Run the [Colab notebook](notebooks/train_colab.ipynb) on a free T4 GPU to reproduce
-them; it writes every table and figure below into `results/`.
+Trained on **CIFAKE** (real CIFAR-10 photos vs Stable Diffusion v1.4 images, 32×32): 90,000 training and
+10,000 validation images, scored on the official 20,000-image test set. Run on a free Colab T4 GPU with the
+[notebook](notebooks/train_colab.ipynb); full tables, training logs and figures are in
+[`results/`](results/README.md).
 
-> **Status:** the pipeline is complete and tested; the full-dataset numbers will be added here from the
-> Colab run. No figures in this README are estimates.
+| Model | Parameters | Accuracy | F1 | ROC-AUC |
+|---|---|---|---|---|
+| Spectral logistic regression (baseline) | 17 | 0.781 | 0.781 | 0.852 |
+| Small CNN | 288 k | 0.967 | 0.967 | 0.996 |
+| **ResNet-18** (ImageNet-pretrained) | 11.2 M | **0.983** | **0.983** | **0.998** |
+| Dual-stream (proposed) | 540 k | 0.968 | 0.968 | 0.995 |
 
-| Model | Accuracy | Precision | Recall | F1 | ROC-AUC | Avg. precision |
-|---|---|---|---|---|---|---|
-| Spectral logistic regression (baseline) | | | | | | |
-| Small CNN | | | | | | |
-| ResNet-18 (ImageNet-pretrained) | | | | | | |
-| **Dual-stream (proposed)** | | | | | | |
+![Grad-CAM gallery: four real and four fake test images with each model's heatmap](results/gradcam_gallery.png)
 
-Also produced by the notebook: ROC curves (`results/roc_comparison.png`), confusion matrices, ROC-AUC after
-each image change (`results/robustness.md`), a Grad-CAM gallery (`results/gradcam_gallery.png`) and the gate
-distribution for real vs fake images (`results/gate_hist.png`).
+### What the results show
+
+- **The spectrum alone gets you far.** A 17-parameter logistic regression on the Fourier spectrum reaches
+  78% accuracy, so much of the difference between real and generated images shows up in the frequencies.
+- **The proposed model did not beat the baselines.** The dual-stream network ties the small CNN (96.8% vs
+  96.7%) and trails the pretrained ResNet-18 (98.3%), which has 21× more parameters and ImageNet
+  pretraining. On this data, a CNN already learns the frequency clues from pixels on its own.
+- **The gate is informative.** The dual-stream model weights its pixel branch at 0.65 on average for real
+  images and 0.72 for fakes, and the two distributions are clearly separated
+  ([histogram](results/gate_hist.png)): it leans on the spectrum more when an image is real.
+- **Compression and noise are not a problem.** At JPEG quality 50 every model keeps a ROC-AUC of at least
+  0.986.
+- **Blur and resizing break every model.** A radius-1 blur or a 2× downscale removes the fine detail the
+  detectors rely on, so ROC-AUC drops to 0.73–0.84 and most fakes get labelled real (dual-stream F1 falls
+  to 0.16). The small CNN holds up best. This is the main weakness, and the next thing to fix
+  ([robustness table](results/README.md#robustness-roc-auc-after-each-change-4000-test-images-2000-per-class)).
+
+**Next steps:** train with blur and resize augmentation, pretrain the dual-stream branches, and evaluate on
+higher-resolution images and newer generators.
 
 ## Quick start
 
