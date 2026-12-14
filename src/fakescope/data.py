@@ -13,6 +13,7 @@ Folder names are matched without regard to case. Real images are always label 0,
 from __future__ import annotations
 
 import copy
+import io
 import os
 import random
 from collections.abc import Callable
@@ -20,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import torch
+from PIL import Image, ImageFilter
 from torch.utils.data import DataLoader, Subset
 from torchvision import datasets, transforms
 
@@ -29,18 +31,59 @@ FAKE_NAMES = {"fake", "1_fake", "ai", "synthetic", "generated"}
 VAL_DIR_NAMES = ("val", "valid", "validation")
 IMAGENET_MEAN = (0.485, 0.456, 0.406)
 IMAGENET_STD = (0.229, 0.224, 0.225)
+AUGMENTATIONS = ("none", "degrade")
 
 
-def build_transform(image_size: int, train: bool = False, pre: Callable | None = None) -> transforms.Compose:
-    """Resize, (flip if training), to tensor, normalise.
+class RandomDegrade:
+    """With probability ``p``, blur, shrink-and-enlarge or JPEG-compress the image (one at random).
 
-    Only a horizontal flip is used for augmentation: colour jitter, crops and blur can erase the
-    generator artefacts the detector is meant to find. ``pre`` is applied to the PIL image first
-    (used by the robustness tests to add JPEG compression, blur and so on).
+    Images shared online are routinely resized and re-compressed. Without this, the detectors learn
+    fine-detail cues that a radius-1 blur or a 2x downscale wipes out. Real and fake images are
+    degraded alike, so the degradation itself says nothing about the label.
     """
+
+    def __init__(self, p: float = 0.5, seed: int | None = None):
+        self.p = p
+        # Without a seed, use the global ``random`` module: PyTorch reseeds it in every DataLoader
+        # worker, whereas a private generator would repeat the same sequence in each worker.
+        self.rng = random.Random(seed) if seed is not None else random
+
+    def __call__(self, img: Image.Image) -> Image.Image:
+        rng = self.rng
+        if rng.random() >= self.p:
+            return img
+        img = img.convert("RGB")
+        kind = rng.choice(("blur", "rescale", "jpeg"))
+        if kind == "blur":
+            return img.filter(ImageFilter.GaussianBlur(rng.uniform(0.3, 1.5)))
+        if kind == "rescale":
+            f = rng.uniform(0.35, 0.9)
+            w, h = img.size
+            small = img.resize((max(1, round(w * f)), max(1, round(h * f))), Image.BICUBIC)
+            return small.resize((w, h), Image.BICUBIC)
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=rng.randint(40, 95))
+        buf.seek(0)
+        return Image.open(buf).convert("RGB")
+
+
+def build_transform(
+    image_size: int, train: bool = False, pre: Callable | None = None, augment: str = "none"
+) -> transforms.Compose:
+    """Resize, (augment if training), to tensor, normalise.
+
+    Training always uses a horizontal flip. ``augment="degrade"`` also blurs, rescales or
+    JPEG-compresses half the training images (see ``RandomDegrade``), which trades a little clean
+    accuracy for robustness to the changes images go through online. ``pre`` is applied to the PIL
+    image first (used by the robustness tests to add JPEG compression, blur and so on).
+    """
+    if augment not in AUGMENTATIONS:
+        raise ValueError(f"unknown augment {augment!r}; choose from {AUGMENTATIONS}")
     steps: list = []
     if pre is not None:
         steps.append(pre)
+    if train and augment == "degrade":
+        steps.append(RandomDegrade())
     steps.append(transforms.Resize((image_size, image_size), antialias=True))
     if train:
         steps.append(transforms.RandomHorizontalFlip())
@@ -148,6 +191,7 @@ def make_loaders(
     eval_limit: int | None = None,
     num_workers: int = 2,
     seed: int = 0,
+    augment: str = "none",
 ) -> Loaders:
     """Train / validation / test loaders.
 
@@ -156,7 +200,7 @@ def make_loaders(
     evaluation transform, so no augmentation leaks into validation).
     """
     dirs = find_split_dirs(data_dir)
-    train_full = RealFakeFolder(dirs["train"], transform=build_transform(image_size, train=True))
+    train_full = RealFakeFolder(dirs["train"], transform=build_transform(image_size, train=True, augment=augment))
     pool = balanced_indices(train_full.targets, limit, seed)
 
     if dirs["val"] is not None:

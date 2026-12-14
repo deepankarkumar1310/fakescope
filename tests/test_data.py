@@ -60,3 +60,28 @@ def test_validation_has_no_augmentation(tiny_dataset):
     b, _ = val_ds[0]
     assert torch.equal(a, b)
     assert not any("RandomHorizontalFlip" in type(t).__name__ for t in val_ds.dataset.transform.transforms)
+
+
+def test_degrade_augmentation_only_in_training(tiny_dataset):
+    from fakescope.data import RandomDegrade, build_transform
+
+    train_t = build_transform(32, train=True, augment="degrade")
+    assert any(isinstance(t, RandomDegrade) for t in train_t.transforms)
+    assert not any(isinstance(t, RandomDegrade) for t in build_transform(32, augment="degrade").transforms)
+    with pytest.raises(ValueError):
+        build_transform(32, augment="nope")
+    loaders = make_loaders(tiny_dataset, image_size=32, batch_size=4, num_workers=0, augment="degrade")
+    assert not any(isinstance(t, RandomDegrade) for t in loaders.val.dataset.dataset.transform.transforms)
+
+
+def test_random_degrade_keeps_size_and_mode():
+    from PIL import Image
+
+    from fakescope.data import RandomDegrade
+
+    img = Image.new("RGB", (32, 32), (120, 30, 200))
+    deg = RandomDegrade(p=1.0, seed=3)
+    for _ in range(12):
+        out = deg(img)
+        assert out.size == (32, 32) and out.mode == "RGB"
+    assert RandomDegrade(p=0.0)(img) is img

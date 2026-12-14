@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FakeScope: real or AI-generated?</title>
+  <meta name="description" content="Upload an image and a small neural network, running in your browser, says whether it looks real or AI-generated and shows where it looked.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>FakeScope</h1>
+      <p class="lead">Is this image real or AI-generated? And what gave it away?</p>
+      <p class="private">Runs entirely in your browser. Your image never leaves your device.</p>
+    </header>
+
+    <section class="card" id="input">
+      <label class="drop" id="drop" tabindex="0">
+        <input type="file" id="file" accept="image/*" hidden>
+        <strong>Drop an image here</strong>
+        <span>or click to choose one, or paste with Ctrl+V</span>
+      </label>
+      <p class="muted small">Or try a random test image (top row: real photos, bottom row: made by Stable Diffusion):</p>
+      <div class="examples" id="examples"></div>
+    </section>
+
+    <p class="status" id="status" role="status">Loading the model…</p>
+
+    <section class="card result" id="result" hidden>
+      <div class="verdict" id="verdict">
+        <span class="badge" id="badge"></span>
+        <span id="verdictText"></span>
+      </div>
+      <div class="meter" aria-hidden="true"><span id="meterFill"></span></div>
+      <div class="meter-labels"><span>Real</span><span id="probText"></span><span>AI-generated</span></div>
+
+      <div class="panels">
+        <figure>
+          <canvas id="shown" width="256" height="256"></canvas>
+          <figcaption>Your image</figcaption>
+        </figure>
+        <figure>
+          <canvas id="seen" width="256" height="256"></canvas>
+          <figcaption>What the model sees (32×32)</figcaption>
+        </figure>
+        <figure>
+          <canvas id="heat" width="256" height="256"></canvas>
+          <figcaption id="heatCaption">Grad-CAM: where it looked</figcaption>
+        </figure>
+      </div>
+
+      <div class="mix" id="mix">
+        <div class="mix-head"><span>Evidence mix</span><span class="muted small" id="mixText"></span></div>
+        <div class="mix-bar"><span id="mixPixels"></span><span id="mixSpectrum"></span></div>
+        <div class="mix-labels"><span>Pixel patterns</span><span>Frequency spectrum</span></div>
+      </div>
+    </section>
+
+    <section class="card about">
+      <h2>How it works</h2>
+      <p>
+        A <b>dual-stream network</b> looks at the image's pixels and at its Fourier spectrum, where image
+        generators leave faint regular patterns when they upsample. A learned gate decides how much to trust
+        each view; the "evidence mix" shows that gate. The heatmap is <b>Grad-CAM</b>: the regions that
+        pushed the model towards its answer.
+      </p>
+      <p>
+        <b>Treat the verdict as a hint, not proof.</b> The model was trained on CIFAKE: tiny 32×32 photos
+        (CIFAR-10) against images from Stable Diffusion 1.4. Every image is shrunk to 32×32 first, so it
+        knows nothing about newer generators or fine detail in large photos, and heavy editing can fool it.
+      </p>
+      <p class="muted small" id="modelInfo"></p>
+      <p class="small">
+        <a href="https://github.com/deepankarkumar1310/fakescope">Code, training notebook and full results on GitHub</a>
+      </p>
+      <p class="muted small">
+        Example images: CIFAKE (Bird &amp; Lotfi, 2024, <i>IEEE Access</i>), built from CIFAR-10
+        (Krizhevsky &amp; Hinton, 2009).
+      </p>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.wasm.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

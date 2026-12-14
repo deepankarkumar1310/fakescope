@@ -20,7 +20,7 @@ import numpy as np  # noqa: E402
 import torch  # noqa: E402
 import torch.nn as nn  # noqa: E402
 
-from .data import make_loaders  # noqa: E402
+from .data import AUGMENTATIONS, make_loaders  # noqa: E402
 from .evaluate import compute_metrics, plot_confusion, plot_roc, predict_probs  # noqa: E402
 from .models import MODEL_NAMES, build_model, count_parameters, load_checkpoint, save_checkpoint  # noqa: E402
 
@@ -75,6 +75,7 @@ def run_training(
     num_workers: int = 2,
     seed: int = 0,
     device: str = "auto",
+    augment: str = "none",
 ) -> dict:
     config = {k: v for k, v in locals().items()}
     set_seed(seed)
@@ -83,9 +84,11 @@ def run_training(
     out.mkdir(parents=True, exist_ok=True)
     ckpt_path = out / f"{model_name}.pt"
 
-    loaders = make_loaders(data_dir, image_size, batch_size, val_fraction, limit, eval_limit, num_workers, seed)
+    loaders = make_loaders(
+        data_dir, image_size, batch_size, val_fraction, limit, eval_limit, num_workers, seed, augment
+    )
     model = build_model(model_name, image_size, pretrained).to(dev)
-    print(f"{model_name}: {count_parameters(model):,} parameters on {dev}; images {loaders.sizes}")
+    print(f"{model_name}: {count_parameters(model):,} parameters on {dev}; images {loaders.sizes}; augment {augment}")
 
     criterion = nn.BCEWithLogitsLoss()
     optimiser = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=weight_decay)
@@ -178,6 +181,12 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--num-workers", type=int, default=2)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--device", default="auto")
+    ap.add_argument(
+        "--augment",
+        default="none",
+        choices=AUGMENTATIONS,
+        help="'degrade' blurs, rescales or JPEG-compresses half the training images, for robustness",
+    )
     a = ap.parse_args(argv)
     run_training(
         a.data_dir,
@@ -196,6 +205,7 @@ def main(argv: list[str] | None = None) -> None:
         a.num_workers,
         a.seed,
         a.device,
+        a.augment,
     )
 
 

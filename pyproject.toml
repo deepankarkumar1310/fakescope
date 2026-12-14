@@ -22,6 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 app = ["gradio>=4.0"]
+export = ["onnx>=1.15", "onnxruntime>=1.17"]
 data = ["kagglehub>=0.3"]
 dev = ["pytest>=8", "ruff>=0.5"]
 
@@ -32,6 +33,7 @@ fakescope-eval = "fakescope.evaluate:main"
 fakescope-robustness = "fakescope.robustness:main"
 fakescope-baseline = "fakescope.baseline:main"
 fakescope-predict = "fakescope.predict:main"
+fakescope-export = "fakescope.export:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
