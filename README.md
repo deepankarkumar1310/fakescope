@@ -14,6 +14,9 @@ its Fourier spectrum, and learns how much to trust each. Every prediction comes 
 and every model is stress-tested against **JPEG compression, blur, resizing and noise**, the things that happen
 to images shared online.
 
+**[Try it in your browser →](https://deepankarkumar1310.github.io/fakescope/)** The model runs on your device
+(ONNX Runtime Web), so images are never uploaded.
+
 ## Why the frequency spectrum?
 
 Image generators build pictures by repeatedly upsampling small feature maps. Upsampling leaves faint, regular
@@ -66,13 +69,32 @@ Trained on **CIFAKE** (real CIFAR-10 photos vs Stable Diffusion v1.4 images, 32�
   ([histogram](results/gate_hist.png)): it leans on the spectrum more when an image is real.
 - **Compression and noise are not a problem.** At JPEG quality 50 every model keeps a ROC-AUC of at least
   0.986.
-- **Blur and resizing break every model.** A radius-1 blur or a 2× downscale removes the fine detail the
-  detectors rely on, so ROC-AUC drops to 0.73–0.84 and most fakes get labelled real (dual-stream F1 falls
-  to 0.16). The small CNN holds up best. This is the main weakness, and the next thing to fix
-  ([robustness table](results/README.md#robustness-roc-auc-after-each-change-4000-test-images-2000-per-class)).
+- **Blur and resizing broke every model, and augmentation fixes it.** A radius-1 blur or a 2× downscale
+  removes the fine detail the detectors rely on: ROC-AUC dropped to 0.73–0.84 and most fakes were labelled
+  real (dual-stream F1 0.16). Training with `--augment degrade` fixes this at no cost on clean images
+  (below).
 
-**Next steps:** train with blur and resize augmentation, pretrain the dual-stream branches, and evaluate on
-higher-resolution images and newer generators.
+### Fixing the blur weakness
+
+`--augment degrade` blurs, rescales or JPEG-compresses a random half of the training images, real and fake
+alike, so the damage itself says nothing about the label. Both versions of each model were trained the same
+way on the same machine (CPU, 10 epochs, full data) and scored on the same 4,000 test images:
+
+| Change | Small CNN | + augmentation | Dual-stream | + augmentation |
+|---|---|---|---|---|
+| None (clean) | 0.964 | 0.963 | 0.968 | 0.964 |
+| JPEG quality 50 | 0.943 | 0.952 | 0.944 | 0.953 |
+| Gaussian blur, radius 1 | 0.609 | **0.927** | 0.537 | **0.926** |
+| Downscale to 0.5× and back | 0.612 | **0.926** | 0.531 | **0.923** |
+
+Accuracy at the 0.5 threshold. On the full 20,000-image test set the augmented dual-stream model scores
+0.966 accuracy and 0.995 ROC-AUC (0.969 and 0.996 without augmentation). The demo uses this model.
+Full table: [`results/`](results/README.md#blurresizejpeg-augmentation-cpu-run-14-dec-2026).
+
+![Accuracy after each change, with and without augmentation](results/robustness_augment.png)
+
+**Next steps:** pretrain the dual-stream branches, and evaluate on higher-resolution images and newer
+generators.
 
 ## Quick start
 
@@ -91,7 +113,7 @@ fakescope-download cifake
 Train, compare and stress-test:
 
 ```bash
-fakescope-train --data-dir <DATA> --model dualstream --epochs 10
+fakescope-train --data-dir <DATA> --model dualstream --epochs 10 --augment degrade
 fakescope-train --data-dir <DATA> --model resnet18 --pretrained --lr 5e-4
 fakescope-baseline --data-dir <DATA>
 fakescope-eval --checkpoints runs/dualstream/dualstream.pt runs/resnet18/resnet18.pt --data-dir <DATA>
@@ -104,7 +126,16 @@ Score your own images, with heatmaps:
 fakescope-predict photo.jpg --checkpoint runs/dualstream/dualstream.pt --heatmap-dir heatmaps/
 ```
 
-Run the web demo (upload an image, get a verdict, a heatmap and the pixel/spectrum split):
+Build the browser demo from a checkpoint (writes `site/model.onnx`; Grad-CAM is computed inside the ONNX
+graph, so the page needs no server), then open `site/` with any static file server:
+
+```bash
+pip install -e ".[export]"
+fakescope-export runs/dualstream/dualstream.pt --out site/model.onnx
+python -m http.server -d site 8000
+```
+
+Or run the Gradio version on your machine:
 
 ```bash
 FAKESCOPE_CHECKPOINT=runs/dualstream/dualstream.pt python app/app.py
@@ -117,20 +148,22 @@ notebook's last section trains on *140k Real and Fake Faces* (FFHQ vs StyleGAN) 
 
 | Part | File | What it does |
 |---|---|---|
-| Data | [`data.py`](src/fakescope/data.py) | Folder loading with real = 0 / fake = 1 fixed, stratified validation split, balanced sub-sampling. Only horizontal flips for augmentation: crops, blur and colour jitter can erase the artefacts being detected. |
+| Data | [`data.py`](src/fakescope/data.py) | Folder loading with real = 0 / fake = 1 fixed, stratified validation split, balanced sub-sampling. Horizontal flips, plus optional blur / rescale / JPEG augmentation (`--augment degrade`) for robustness. |
 | Models | [`models.py`](src/fakescope/models.py) | Small CNN, ResNet-18 with a stem adapted to small images, and the dual-stream gated network. |
 | Training | [`train.py`](src/fakescope/train.py) | AdamW, cosine learning rate, mixed precision on GPU, best checkpoint by validation ROC-AUC, early stopping. |
 | Evaluation | [`evaluate.py`](src/fakescope/evaluate.py) | Accuracy, precision, recall, F1, ROC-AUC, average precision, log-loss, ROC and confusion plots, comparison tables. |
 | Robustness | [`robustness.py`](src/fakescope/robustness.py) | Re-scores models after JPEG quality 90/75/50, Gaussian blur, 0.5× downscale and noise. |
 | Baseline | [`baseline.py`](src/fakescope/baseline.py) | Logistic regression on the azimuthally averaged power spectrum. |
 | Explanations | [`gradcam.py`](src/fakescope/gradcam.py) | Grad-CAM for any of the models, with heatmap overlays. |
-| Demo | [`app/app.py`](app/app.py) | Gradio app, deployable to Hugging Face Spaces. |
+| Export | [`export.py`](src/fakescope/export.py) | ONNX export with Grad-CAM written out in closed form, checked against PyTorch in tests. |
+| Demo | [`site/`](site/) | Static page running the model with ONNX Runtime Web; resizes exactly like PIL so results match Python. Deployed to GitHub Pages. [`app/app.py`](app/app.py) is a Gradio alternative. |
 
 ```
-src/fakescope/   package (data, models, train, evaluate, robustness, baseline, gradcam, predict, download)
+src/fakescope/   package (data, models, train, evaluate, robustness, baseline, gradcam, predict, export, download)
+site/            browser demo (HTML/JS + ONNX model), deployed to GitHub Pages
 app/             Gradio web demo
 notebooks/       Colab notebook that reproduces every result
-tests/           36 pytest tests on a generated mini-dataset, run by GitHub Actions
+tests/           43 pytest tests on a generated mini-dataset, run by GitHub Actions
 ```
 
 ## Limitations
@@ -139,7 +172,8 @@ tests/           36 pytest tests on a generated mini-dataset, run by GitHub Acti
   will be less reliable on newer generators, edited photos or screenshots.
 - CIFAKE images are 32×32. Larger photos are shrunk to that size before scoring, so the demo is a learning
   tool, not a forensic verdict. Train on a higher-resolution dataset for real-world use.
-- Heavy compression removes much of the high-frequency evidence; the robustness table shows how much.
+- Heavy compression removes much of the high-frequency evidence. Augmentation recovers most of the loss from
+  blur and resizing (see above), but stronger or unseen edits can still fool the model.
 
 ## Data and references
 

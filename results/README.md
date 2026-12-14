@@ -73,3 +73,35 @@ validation ROC-AUC, with ties broken by lower validation log-loss.
 | 10 | 0.0648 | 0.9688 | 0.9958 | 0.0025 | 0.9833 | 0.9984 | 0.0608 | 0.9687 | 0.9960 |
 
 Each epoch took 72–85 s on the T4.
+
+## Blur/resize/JPEG augmentation (CPU run, 14 Dec 2026)
+
+Four models trained on a 4-core CPU with the same settings as above (10 epochs, 90,000 training images),
+with and without `--augment degrade`. Robustness is scored on 4,000 test images (2,000 per class).
+Numbers are from [`robustness_augment.json`](robustness_augment.json).
+
+**Test set (20,000 images):**
+
+| Model | Augmentation | Accuracy | F1 | ROC-AUC |
+|---|---|---|---|---|
+| Small CNN | none | 0.9665 | 0.9665 | 0.9954 |
+| Small CNN | degrade | 0.9656 | 0.9658 | 0.9950 |
+| Dual-stream | none | 0.9690 | 0.9692 | 0.9957 |
+| Dual-stream | degrade | 0.9664 | 0.9667 | 0.9954 |
+
+**Accuracy / F1 after each change:**
+
+| Change | Small CNN | Small CNN + aug | Dual-stream | Dual-stream + aug |
+|---|---|---|---|---|
+| None (clean) | 0.9640 / 0.9640 | 0.9627 / 0.9629 | 0.9677 / 0.9679 | 0.9637 / 0.9642 |
+| JPEG quality 90 | 0.9613 / 0.9611 | 0.9635 / 0.9635 | 0.9673 / 0.9674 | 0.9617 / 0.9622 |
+| JPEG quality 75 | 0.9643 / 0.9642 | 0.9630 / 0.9631 | 0.9683 / 0.9684 | 0.9640 / 0.9644 |
+| JPEG quality 50 | 0.9433 / 0.9435 | 0.9520 / 0.9515 | 0.9435 / 0.9441 | 0.9527 / 0.9525 |
+| Gaussian blur, radius 0.5 | 0.7967 / 0.7452 | 0.9453 / 0.9431 | 0.8075 / 0.7623 | 0.9515 / 0.9500 |
+| Gaussian blur, radius 1 | 0.6088 / 0.3712 | 0.9265 / 0.9251 | 0.5367 / 0.1377 | 0.9263 / 0.9258 |
+| Downscale to 0.5× and back | 0.6120 / 0.3742 | 0.9263 / 0.9278 | 0.5310 / 0.1168 | 0.9227 / 0.9251 |
+| Gaussian noise, σ = 5 | 0.9577 / 0.9571 | 0.9597 / 0.9590 | 0.9617 / 0.9616 | 0.9607 / 0.9608 |
+
+![Accuracy with and without augmentation](robustness_augment.png)
+
+The augmented dual-stream checkpoint is the one in the [browser demo](https://deepankarkumar1310.github.io/fakescope/).
