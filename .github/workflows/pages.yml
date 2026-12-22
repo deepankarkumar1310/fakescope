@@ -1,5 +1,6 @@
 name: Deploy demo
 
+# GitHub Pages serves the gh-pages branch. This copies site/ onto it whenever the demo changes.
 on:
   push:
     branches: [main]
@@ -7,27 +8,28 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-        with:
-          enablement: true
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      - name: Publish site/ to the gh-pages branch
+        run: |
+          cp -r site "$RUNNER_TEMP/site"
+          git fetch --depth=1 origin gh-pages
+          git checkout -B gh-pages FETCH_HEAD
+          git rm -rq --ignore-unmatch .
+          cp -r "$RUNNER_TEMP/site/." .
+          touch .nojekyll
+          git add -A
+          if git diff --cached --quiet; then echo "Site unchanged"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Deploy demo from ${GITHUB_SHA::7}"
+          git push origin gh-pages
